@@ -2,254 +2,278 @@ from db_setup import get_connection
 import psycopg2
 import bcrypt
 import re
-import pwinput
-password_pattern = r"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$" 
+
+
+password_pattern = r"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$"
 email_pattern = r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
 
-def registration():
+
+def registration(full_name, email, password, confirm_password):
     conn = None
     cur = None
+
     try:
         conn = get_connection()
         cur = conn.cursor()
 
-
-        full_name = input("Enter full name: ")
-        email = input("Enter email: ")
         if not re.fullmatch(email_pattern, email):
-            print("Invalid email format")
-            return
-        password = pwinput.pwinput(prompt="Enter password: ", mask ="*")
-        confirm_password = pwinput.pwinput(prompt = "Re-enter password: ",mask ="*")
-   
+            return {"success": False, "message": "Invalid email format"}
+
         if password != confirm_password:
-            print("Password do not match")
-            return  # function stops immediately 
-        
+            return {"success": False, "message": "Passwords do not match"}
+
         if not re.fullmatch(password_pattern, password):
-            print("Password must contain at least 8 characters, one uppercase letter, one lowercase letter, one number, and one special character")
-            return
-        
+            return {
+                "success": False,
+                "message": "Password must contain at least 8 characters, one uppercase letter, one lowercase letter, one number, and one special character"
+            }
+
         check_query = "SELECT * FROM users WHERE email = %s"
         cur.execute(check_query, (email,))
         existing_user = cur.fetchone()
 
-
         if existing_user:
-            print("User already registered with this email")
-            return
-        
-        
+            return {"success": False, "message": "User already registered with this email"}
+
         password_hash = bcrypt.hashpw(
-            password.encode('utf-8'), 
+            password.encode("utf-8"),
             bcrypt.gensalt()
-        ).decode('utf-8')
+        ).decode("utf-8")
 
-
-        query = """ INSERT INTO users (full_name, email, 
-password_hash) 
-        VALUES (%s, %s, %s )"""
-    
+        query = """
+        INSERT INTO users (full_name, email, password_hash)
+        VALUES (%s, %s, %s)
+        """
         cur.execute(query, (full_name, email, password_hash))
         conn.commit()
 
+        return {"success": True, "message": "Registration successful"}
 
-        print("Registration successful")
     except Exception as e:
-        print("Error:", e)
+        return {"success": False, "message": f"Error: {str(e)}"}
 
-
-    finally: 
+    finally:
         if cur:
             cur.close()
         if conn:
-            conn.close()        
+            conn.close()
 
-def login():
+
+def login(email, password):
     conn = None
     cur = None
+
     try:
         conn = get_connection()
         cur = conn.cursor()
-        
-        email = input("Enter mail: ")
-        password = input("Enter password: ")
 
         query = "SELECT password_hash FROM users WHERE email = %s"
         cur.execute(query, (email,))
         user = cur.fetchone()
 
         if user is None:
-            print("User not found")
-            return False
+            return {"success": False, "message": "User not found"}
 
         stored_hash = user[0]
 
-        if bcrypt.checkpw(password.encode('utf-8'), stored_hash.encode('utf-8')):
-            print("Login successful")
-            return True
+        if bcrypt.checkpw(password.encode("utf-8"), stored_hash.encode("utf-8")):
+            return {"success": True, "message": "Login successful"}
         else:
-            print("Invalid password")
-            return False
+            return {"success": False, "message": "Invalid password"}
+
     except Exception as e:
-        print("Error:",e)
-    
+        return {"success": False, "message": f"Error: {str(e)}"}
+
     finally:
         if cur:
             cur.close()
         if conn:
             conn.close()
-    
 
-def add_employee():
+
+def add_employee(name, email, salary, dept_id):
+    conn = None
+    cur = None
+
     try:
         conn = get_connection()
         cur = conn.cursor()
 
-        name = input("Enter name: ")
-        email = input("Enter email: ")
-        salary = int(input("Enter salary: "))
-        dept_id = input("Enter dept id: ")
-
-        query = """ INSERT INTO employee (name, email, salary, dept_id)
-        VALUES (%s, %s, %s, %s)"""
-
-        cur.execute(query, (name,email,salary, dept_id))
+        query = """
+        INSERT INTO employee (name, email, salary, dept_id)
+        VALUES (%s, %s, %s, %s)
+        """
+        cur.execute(query, (name, email, salary, dept_id))
         conn.commit()
 
-        print("Employee added")
-        cur.close()
-        conn.close()
+        return {"success": True, "message": "Employee added"}
+
+    except psycopg2.errors.UniqueViolation:
+        if conn:
+            conn.rollback()
+        return {"success": False, "message": "Employee email already exists"}
+
     except Exception as e:
-        print("Error",e)
+        return {"success": False, "message": f"Error: {str(e)}"}
+
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
+
 
 def view_employees():
+    conn = None
+    cur = None
+
     try:
         conn = get_connection()
         cur = conn.cursor()
 
-        query = "SELECT * FROM employee"
+        query = "SELECT id, name, email, salary, dept_id FROM employee"
         cur.execute(query)
-
         rows = cur.fetchall()
+
+        employees = []
         for row in rows:
-            print(row)
-        
-        cur.close()
-        conn.close()
+            employees.append({
+                "id": row[0],
+                "name": row[1],
+                "email": row[2],
+                "salary": row[3],
+                "dept_id": row[4]
+            })
+
+        return {"success": True, "data": employees}
+
     except Exception as e:
-        print("Error:",e)
+        return {"success": False, "message": f"Error: {str(e)}"}
 
-def update_employee():
-    try:
-        conn = get_connection()
-        cur = conn.cursor()
-
-        email = input("Enter employee email to update: ")
-
-        print("What do you want to update")
-        print("1. Name")
-        print("2. Email")
-        print("3. Salary")
-        print("4. Dept ID")
-        choice  = input("Enter  your choice: ")
-
-        if choice == "1":
-            new_name = input("Enter new name: ")
-            query = "UPDATE employee SET name = %s WHERE email = %s"
-            cur.execute(query,(new_name, email))
-        
-        elif choice == "2":
-            new_email = input("Enter new email: ")
-            query = "UPDATE employee SET email = %s WHERE email = %s"
-            cur.execute(query,(new_email,email))
-        
-        elif choice =="3":
-            new_salary = int(input("Enter new salary: "))
-            query = "UPDATE employee SET salary = %s WHERE email = %s"
-            cur.execute(query,(new_salary, email))
-
-        elif choice == "4":
-            new_dept = input("Enter new dept id: ")
-            query = "UPDATE employee SET dept_id = %s WHERE email = %s"
-            cur.execute(query, (new_dept, email))
-
-        else:
-            print("Invalid choice")
+    finally:
+        if cur:
             cur.close()
+        if conn:
             conn.close()
-            return
 
-        conn.commit()
-        print("Employee updated successfully")
 
-        cur.close()
-        conn.close()
-    
-    except psycopg2.errors.UniqueViolation:
-        conn.rollback()
-        print("This email already exists. Please use another email.")
-    
-    
-    except Exception as e:
-        print("Error",e)
+def update_employee(email, new_name=None, new_email=None, new_salary=None, new_dept_id=None):
+    conn = None
+    cur = None
 
-def delete_employee():
     try:
         conn = get_connection()
         cur = conn.cursor()
 
-        email = input("Enter employee email to deleate: ")
+        fields = []
+        values = []
 
-        query = """DELETE FROM employee
-        WHERE email = %s"""
+        if new_name is not None:
+            fields.append("name = %s")
+            values.append(new_name)
 
-        cur.execute(query,(email,))
+        if new_email is not None:
+            fields.append("email = %s")
+            values.append(new_email)
+
+        if new_salary is not None:
+            fields.append("salary = %s")
+            values.append(new_salary)
+
+        if new_dept_id is not None:
+            fields.append("dept_id = %s")
+            values.append(new_dept_id)
+
+        if not fields:
+            return {"success": False, "message": "No fields provided for update"}
+
+        values.append(email)
+
+        query = f"""
+        UPDATE employee
+        SET {', '.join(fields)}
+        WHERE email = %s
+        """
+        cur.execute(query, tuple(values))
+
+        if cur.rowcount == 0:
+            return {"success": False, "message": "Employee not found"}
+
         conn.commit()
-        print("Employee deleated")
+        return {"success": True, "message": "Employee updated successfully"}
 
-        cur.close()
-        conn.close()
+    except psycopg2.errors.UniqueViolation:
+        if conn:
+            conn.rollback()
+        return {"success": False, "message": "This email already exists. Please use another email."}
+
     except Exception as e:
-        print("Error:", e)
-    
-while True:
-    print("\n1. Register")
-    print("2. Login")
-    print("3. Exit")
+        return {"success": False, "message": f"Error: {str(e)}"}
 
-    choice = input("Enter your choice: ")
-    if choice == "1":
-        registration()
-    elif choice == "2":
-        success = login()   
-    
-        if success:
-            while True:
-                print("\n1. Add Employee" )
-                print("2. View Employees")
-                print("3. Update Employee")
-                print("4. Delete Employee")
-                print("5. Exit")
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
 
-                emp_choice = input("Enter your choice: ")
 
-                if emp_choice == "1":
-                    add_employee()
-                elif emp_choice == "2":
-                    view_employees()
-                elif emp_choice == "3":
-                    update_employee()
-                elif emp_choice == "4":
-                    delete_employee()
-                elif emp_choice == "5":
-                    print("Exited")
-                    break
-                else:
-                    print("Invalid choice")
+def delete_employee(email):
+    conn = None
+    cur = None
 
-    elif choice == "3":
-        print("Exited")
-        break
-    else: 
-        print("Invalid choice")
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+
+        query = "DELETE FROM employee WHERE email = %s"
+        cur.execute(query, (email,))
+
+        if cur.rowcount == 0:
+            return {"success": False, "message": "Employee not found"}
+
+        conn.commit()
+        return {"success": True, "message": "Employee deleted"}
+
+    except Exception as e:
+        return {"success": False, "message": f"Error: {str(e)}"}
+
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
+
+def view_registered_users():
+    conn = None
+    cur = None
+
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+
+        query = "SELECT id, full_name, email FROM users"
+        cur.execute(query)
+        rows = cur.fetchall()
+
+        users = []
+        for row in rows:
+            users.append({
+                "id": row[0],
+                "full_name": row[1],
+                "email": row[2]
+            })
+
+        return {
+            "success": True,
+            "total_users": len(users),
+            "data": users
+        }
+
+    except Exception as e:
+        return {"success": False, "message": f"Error: {str(e)}"}
+
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
